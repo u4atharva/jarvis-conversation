@@ -1,0 +1,34 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Jarvis Conversation",
+        "description": "Mailbox is the jarvis-alexa Worker. The prefix is your secret spoken phrase: action commands must start with it. Choose at least two uncommon words.",
+        "data": {
+          "mailbox_url": "Mailbox base URL (https://jarvis-alexa.<subdomain>.workers.dev)",
+          "mailbox_secret": "Mailbox secret (MAILBOX_SECRET)",
+          "prefix": "Secret spoken prefix phrase",
+          "reply_timeout": "Reply timeout"
+        }
+      }
+    },
+    "error": {
+      "must_be_https": "Mailbox URL must start with https://",
+      "prefix_too_short": "Prefix must be at least two words"
+    },
+    "abort": { "already_configured": "Already configured" }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Jarvis Conversation options",
+        "data": {
+          "mailbox_url": "Mailbox base URL",
+          "mailbox_secret": "Mailbox secret",
+          "prefix": "Secret spoken prefix phrase",
+          "reply_timeout": "Reply timeout"
+        }
+      }
+    }
+  }
+}
