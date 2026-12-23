@@ -32,6 +32,16 @@ REFUSAL = "I can only do home controls from here."
 TIMEOUT_SPEECH = "Jarvis didn't answer in time. Try again in a moment."
 ERROR_SPEECH = "I couldn't reach Jarvis just now."
 ACK_SPEECH = "One moment."
+DONE_MARKER = "__DONE__"  # success, stay silent (ack already spoken)
+
+
+def _ack_for(text: str, tier: str) -> str:
+    t = text.lower()
+    if t.startswith(("remind me", "set a reminder", "set reminder", "add a reminder")):
+        return "Setting reminder."
+    if tier == "consequential":
+        return "On it."
+    return ACK_SPEECH
 # Verified live Dec 22, 2026: tts.speak to the Dot media player works
 # even after the Assist pipeline run has ended.
 TTS_ENTITY = "tts.google_translate_en_com"
@@ -210,7 +220,7 @@ class JarvisConversationEntity(conversation.ConversationEntity):
             create_bg(coro, name=f"jarvis_reply_{request_id[:8]}")
         else:
             asyncio.create_task(coro)
-        return ACK_SPEECH
+        return _ack_for(text, tier)
 
     async def _poll_and_speak(
         self, base: str, headers: dict, request_id: str, timeout: float
@@ -231,12 +241,14 @@ class JarvisConversationEntity(conversation.ConversationEntity):
                         data = await resp.json()
                         reply = (data.get("reply") or "").strip()
                         if reply:
-                            speech = reply
+                            speech = "" if reply == DONE_MARKER else reply
                             break
                     elif resp.status not in (404, 202):
                         _LOGGER.warning("mailbox GET /reply -> %s", resp.status)
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("mailbox poll failed")
+        if not speech:
+            return
         try:
             await self.hass.services.async_call(
                 "tts",
