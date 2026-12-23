@@ -176,7 +176,7 @@ class JarvisConversationEntity(conversation.ConversationEntity):
         base = (self._cfg(CONF_MAILBOX_URL, "") or "").rstrip("/")
         secret = self._cfg(CONF_MAILBOX_SECRET, "")
         timeout = max(
-            float(self._cfg(CONF_REPLY_TIMEOUT, DEFAULT_REPLY_TIMEOUT)), 60.0
+            float(self._cfg(CONF_REPLY_TIMEOUT, DEFAULT_REPLY_TIMEOUT)), 180.0
         )
         if not base or not secret:
             return ERROR_SPEECH
