@@ -214,7 +214,7 @@ class JarvisConversationEntity(conversation.ConversationEntity):
             _LOGGER.exception("mailbox POST failed")
             return ERROR_SPEECH
 
-        coro = self._poll_and_speak(base, headers, request_id, timeout)
+        coro = self._poll_and_speak(base, headers, request_id, timeout, silent_timeout=text.lower().startswith(('remind me','set a reminder','set reminder','add a reminder')) or tier=='consequential')
         create_bg = getattr(self.hass, "async_create_background_task", None)
         if create_bg is not None:
             create_bg(coro, name=f"jarvis_reply_{request_id[:8]}")
@@ -223,11 +223,11 @@ class JarvisConversationEntity(conversation.ConversationEntity):
         return _ack_for(text, tier)
 
     async def _poll_and_speak(
-        self, base: str, headers: dict, request_id: str, timeout: float
+        self, base: str, headers: dict, request_id: str, timeout: float, silent_timeout: bool = False
     ) -> None:
         session = async_get_clientsession(self.hass)
         deadline = time.monotonic() + timeout
-        speech = TIMEOUT_SPEECH
+        speech = "" if silent_timeout else TIMEOUT_SPEECH
         while time.monotonic() < deadline:
             await asyncio.sleep(2)
             try:
