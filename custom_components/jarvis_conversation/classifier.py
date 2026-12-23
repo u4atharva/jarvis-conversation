@@ -213,3 +213,17 @@ def _looks_local(norm: str) -> bool:
         return True
     words = set(norm.split())
     return bool(words & _LOCAL_VERBS) and bool(words & _LOCAL_NOUNS)
+
+
+DONE_MARKER = "__DONE__"
+
+def ack_for(text: str, tier: str) -> str:
+    t = text.lower()
+    if t.startswith(("remind me", "set a reminder", "set reminder", "add a reminder")):
+        return "Setting reminder."
+    if tier == "consequential":
+        return "On it."
+    return "One moment."
+
+def silent_timeout(text: str, tier: str) -> bool:
+    return ack_for(text, tier) != "One moment."

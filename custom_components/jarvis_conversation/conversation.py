@@ -16,7 +16,7 @@ from homeassistant.helpers import intent
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .classifier import Tier, classify
+from .classifier import ack_for as _ack_for, silent_timeout, DONE_MARKER, Tier, classify
 from .const import (
     CONF_MAILBOX_SECRET,
     CONF_MAILBOX_URL,
@@ -32,16 +32,6 @@ REFUSAL = "I can only do home controls from here."
 TIMEOUT_SPEECH = "Jarvis didn't answer in time. Try again in a moment."
 ERROR_SPEECH = "I couldn't reach Jarvis just now."
 ACK_SPEECH = "One moment."
-DONE_MARKER = "__DONE__"  # success, stay silent (ack already spoken)
-
-
-def _ack_for(text: str, tier: str) -> str:
-    t = text.lower()
-    if t.startswith(("remind me", "set a reminder", "set reminder", "add a reminder")):
-        return "Setting reminder."
-    if tier == "consequential":
-        return "On it."
-    return ACK_SPEECH
 # Verified live Dec 22, 2026: tts.speak to the Dot media player works
 # even after the Assist pipeline run has ended.
 TTS_ENTITY = "tts.google_translate_en_com"
@@ -214,7 +204,7 @@ class JarvisConversationEntity(conversation.ConversationEntity):
             _LOGGER.exception("mailbox POST failed")
             return ERROR_SPEECH
 
-        coro = self._poll_and_speak(base, headers, request_id, timeout, silent_timeout=text.lower().startswith(('remind me','set a reminder','set reminder','add a reminder')) or tier=='consequential')
+        coro = self._poll_and_speak(base, headers, request_id, timeout, silent_timeout=silent_timeout(text, tier))
         create_bg = getattr(self.hass, "async_create_background_task", None)
         if create_bg is not None:
             create_bg(coro, name=f"jarvis_reply_{request_id[:8]}")
