@@ -16,7 +16,14 @@ from homeassistant.helpers import intent
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .classifier import ack_for as _ack_for, silent_timeout, DONE_MARKER, Tier, classify
+from .classifier import (
+    ack_for as _ack_for,
+    silent_timeout,
+    DONE_MARKER,
+    Tier,
+    classify,
+    format_voice_log,
+)
 from .const import (
     CONF_MAILBOX_SECRET,
     CONF_MAILBOX_URL,
@@ -98,6 +105,7 @@ class JarvisConversationEntity(conversation.ConversationEntity):
                     prev_text == result.text.strip().lower()
                     and time.monotonic() - prev_at < 15
                 ):
+                    self._log_voice(user_input.text, "local-replay", result.reason, prev_speech)
                     return self._finish(user_input, chat_log, prev_speech)
             local = await self._delegate_local(user_input, result.text)
             if local is not None:
@@ -106,21 +114,42 @@ class JarvisConversationEntity(conversation.ConversationEntity):
                     time.monotonic(),
                     local,
                 )
+                self._log_voice(user_input.text, result.tier.value, result.reason, local)
                 return self._finish(user_input, chat_log, local)
             # Local intents didn't match. A question-shaped utterance
             # may still be forwarded; anything else stays refused.
             retry = classify(result.text, "")  # no prefix: fail closed
             if retry.tier is Tier.QUESTION:
                 speech = await self._forward(user_input, retry.text, "question")
+                self._log_voice(user_input.text, "question", retry.reason, speech)
                 return self._finish(user_input, chat_log, speech)
+            self._log_voice(user_input.text, "local-unmatched", result.reason, REFUSAL)
             return self._finish(user_input, chat_log, REFUSAL)
 
         if result.tier is Tier.ACTION:
+            self._log_voice(user_input.text, result.tier.value, result.reason, REFUSAL)
             return self._finish(user_input, chat_log, REFUSAL)
 
         tier_name = "question" if result.tier is Tier.QUESTION else "consequential"
         speech = await self._forward(user_input, result.text, tier_name)
+        self._log_voice(user_input.text, result.tier.value, result.reason, speech)
         return self._finish(user_input, chat_log, speech)
+
+    def _log_voice(self, heard: str, tier: str, reason: str, speech: str,
+                   request_id: str = "") -> None:
+        # One structured line per interaction for the weekly
+        # mishearing review; prefix redacted inside format_voice_log.
+        try:
+            _LOGGER.warning(
+                "%s",
+                format_voice_log(
+                    heard, tier, reason, speech,
+                    prefix=self._cfg(CONF_PREFIX, ""),
+                    request_id=request_id,
+                ),
+            )
+        except Exception:  # noqa: BLE001 - logging must never break voice
+            _LOGGER.exception("voice log failed")
 
     def _finish(self, user_input, chat_log, speech: str):
         # Sole-speech result: async_get_result_from_chat_log uses the
@@ -204,7 +233,7 @@ class JarvisConversationEntity(conversation.ConversationEntity):
             _LOGGER.exception("mailbox POST failed")
             return ERROR_SPEECH
 
-        coro = self._poll_and_speak(base, headers, request_id, timeout, silent_timeout=silent_timeout(text, tier))
+        coro = self._poll_and_speak(base, headers, request_id, timeout, silent_timeout=silent_timeout(text, tier), heard=text, tier=tier)
         create_bg = getattr(self.hass, "async_create_background_task", None)
         if create_bg is not None:
             create_bg(coro, name=f"jarvis_reply_{request_id[:8]}")
@@ -213,7 +242,7 @@ class JarvisConversationEntity(conversation.ConversationEntity):
         return _ack_for(text, tier)
 
     async def _poll_and_speak(
-        self, base: str, headers: dict, request_id: str, timeout: float, silent_timeout: bool = False
+        self, base: str, headers: dict, request_id: str, timeout: float, silent_timeout: bool = False, heard: str = "", tier: str = ""
     ) -> None:
         session = async_get_clientsession(self.hass)
         deadline = time.monotonic() + timeout
@@ -237,6 +266,8 @@ class JarvisConversationEntity(conversation.ConversationEntity):
                         _LOGGER.warning("mailbox GET /reply -> %s", resp.status)
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("mailbox poll failed")
+        self._log_voice(heard, tier or "forwarded", "final-reply", speech,
+                        request_id=request_id)
         if not speech:
             return
         try:

@@ -227,3 +227,72 @@ def ack_for(text: str, tier: str) -> str:
 
 def silent_timeout(text: str, tier: str) -> bool:
     return ack_for(text, tier) != "One moment."
+
+# --- Voice transcript logging (Dec 26, 2026) ---------------------------
+# Pure helpers so redaction/formatting are unit-testable outside HA.
+# conversation.py emits one _LOGGER.warning line per interaction:
+#   JARVIS_VOICE_LOG {json}
+# Warning level so HA's system log retains it and ha-mcp ha_get_logs
+# (source=system, search=JARVIS_VOICE_LOG) can read it back for the
+# weekly mishearing review. The secret prefix is NEVER logged.
+import json as _json
+from datetime import datetime as _datetime, timezone as _timezone
+
+VOICE_LOG_MARKER = "JARVIS_VOICE_LOG"
+
+_FAILURE_SPEECH = (
+    "sorry, i'm not aware",
+    "sorry, i am not aware",
+    "i can only do home controls",
+    "couldn't reach jarvis",
+    "didn't answer in time",
+    "no device",
+    "not aware of any",
+)
+
+
+def redact_prefix(text: str, prefix: str = "") -> str:
+    """Strip the secret prefix from a transcript before logging.
+
+    Compares on normalised text like classify(); if the utterance
+    starts with the prefix, only the remainder is returned. Also
+    removes any later exact occurrence, belt and braces.
+    """
+    prefix_norm = normalise(prefix)
+    if not prefix_norm:
+        return text.strip()
+    remainder = _has_prefix(normalise(text), prefix_norm)
+    if remainder is not None:
+        return remainder
+    # Prefix not at start: scrub any normalised occurrence.
+    norm = normalise(text)
+    if prefix_norm in norm:
+        return _WS.sub(" ", norm.replace(prefix_norm, " ")).strip()
+    return text.strip()
+
+
+def voice_outcome(speech: str) -> str:
+    """Classify spoken reply as ok/failure for the weekly review."""
+    s = (speech or "").strip().lower()
+    if not s:
+        return "silent"
+    if any(f in s for f in _FAILURE_SPEECH):
+        return "failure"
+    return "ok"
+
+
+def format_voice_log(heard: str, tier: str, reason: str, speech: str,
+                     prefix: str = "", request_id: str = "",
+                     when: str = "") -> str:
+    """One structured log line; heard text is prefix-redacted."""
+    entry = {
+        "ts": when or _datetime.now(_timezone.utc).isoformat(),
+        "heard": redact_prefix(heard, prefix),
+        "tier": tier,
+        "reason": reason,
+        "speech": (speech or "").strip(),
+        "outcome": voice_outcome(speech),
+    }
+    if request_id:
+        entry["request_id"] = request_id
+    return f"{VOICE_LOG_MARKER} {_json.dumps(entry, ensure_ascii=False)}"
